@@ -9,12 +9,19 @@ Usage:
     BlackboardSentinelCLI <command> [options]
 
 Commands:
-    status      Show configuration state and cached deadline summary (no network)
-    check       Run a full sync now (files, announcements, grades, deadlines)
-    deadlines   List upcoming deadlines with submission status   [--json] [--notify]
-    grades      List current grades and feedback                 [--json] [--notify]
-    courses     List monitored courses                           [--json]
-    help        Show this message
+    status                 Show configuration state and cached summary (no network)
+    check                  Run a full Blackboard sync now (files, announcements, grades, deadlines)
+    deadlines              List upcoming Blackboard deadlines   [--json] [--notify]
+    grades                 List current Blackboard grades       [--json] [--notify]
+    courses                List monitored Blackboard courses    [--json]
+    edugate-check          Run a full EduGate sync & diff check [--manual] [--json]
+    timetable              Show EduGate course timetable        [--json] [--notify] [--cached]
+    exams                  Show EduGate final exam schedule     [--json] [--notify] [--cached]
+    final-grades           Show EduGate final grades & GPA      [--json] [--notify] [--all-terms] [--term T] [--cached]
+    transcript             Show EduGate academic transcript     [--json] [--notify] [--all-terms] [--term T] [--cached]
+    calendar               Show EduGate calendar & Add/Drop     [--json] [--notify] [--add-drop] [--cached]
+    edugate-announcements  Show EduGate portal announcements    [--json] [--notify] [--cached]
+    help                   Show this message
 
 Exit code: 0 on success, 1 on error (a line starting with "ERROR:" is printed to stderr).
 """
@@ -46,10 +53,17 @@ def _require_config(check_lms):
 
 def cmd_status(args):
     import check_lms
+    import check_edugate
+
     check_lms.init_config()
     configured = check_lms.is_configured()
     state = check_lms.load_state() if configured else {}
     cache = (state.get("deadline_cache") or {}).get("items", [])
+
+    check_edugate.init_config()
+    eg_configured = check_edugate.is_configured()
+    eg_state = check_edugate.load_state()
+
     info = {
         "configured": configured,
         "lms_url": check_lms.LMS_URL,
@@ -64,13 +78,22 @@ def cmd_status(args):
         "tracked_files": len(state.get("seen_files", [])),
         "tracked_grades": len(state.get("seen_grades", {})),
         "tracked_messages": len(state.get("seen_messages", [])),
+        "edugate_configured": eg_configured,
+        "edugate_url": check_edugate.EDUGATE_URL,
+        "edugate_lang": check_edugate.EDUGATE_LANG,
+        "edugate_interval_minutes": check_edugate.EDUGATE_CHECK_INTERVAL_MINUTES,
+        "edugate_state_file": check_edugate.STATE_FILE,
+        "edugate_last_updated": eg_state.get("updated_at"),
+        "edugate_cached_courses": len((eg_state.get("timetable") or {}).get("courses", [])),
+        "edugate_cached_exams": len((eg_state.get("final_exams") or {}).get("exams", [])),
+        "edugate_drop_add_open": bool((eg_state.get("drop_add_page") or {}).get("is_open")),
     }
     if "--json" in args:
         print(json.dumps(info, indent=2))
     else:
         for k, v in info.items():
             print(f"{k}: {v}")
-    return 0 if configured else 1
+    return 0 if (configured or eg_configured) else 1
 
 
 def cmd_check(args):
@@ -125,12 +148,54 @@ def cmd_courses(args):
     return 0
 
 
+def _run_edugate(flag, args):
+    import check_edugate
+    argv = ([flag] if flag else []) + list(args)
+    return check_edugate.main(argv)
+
+
+def cmd_edugate_check(args):
+    return _run_edugate(None, args)
+
+
+def cmd_timetable(args):
+    return _run_edugate("--timetable", args)
+
+
+def cmd_exams(args):
+    return _run_edugate("--exams", args)
+
+
+def cmd_final_grades(args):
+    return _run_edugate("--grades", args)
+
+
+def cmd_transcript(args):
+    return _run_edugate("--transcript", args)
+
+
+def cmd_calendar(args):
+    mapped = ["--add-drop-only" if a == "--add-drop" else a for a in args]
+    return _run_edugate("--add-drop", mapped)
+
+
+def cmd_edugate_announcements(args):
+    return _run_edugate("--announcements", args)
+
+
 COMMANDS = {
     "status": cmd_status,
     "check": cmd_check,
     "deadlines": cmd_deadlines,
     "grades": cmd_grades,
     "courses": cmd_courses,
+    "edugate-check": cmd_edugate_check,
+    "timetable": cmd_timetable,
+    "exams": cmd_exams,
+    "final-grades": cmd_final_grades,
+    "transcript": cmd_transcript,
+    "calendar": cmd_calendar,
+    "edugate-announcements": cmd_edugate_announcements,
 }
 
 

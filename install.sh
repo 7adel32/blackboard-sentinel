@@ -70,6 +70,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # 3. Copy scripts & skill
 cp "${DIR}/check_lms.py" "${HERMES_DIR}/scripts/"
+cp "${DIR}/check_edugate.py" "${HERMES_DIR}/scripts/"
 cp "${DIR}/lms_deadlines.py" "${HERMES_DIR}/scripts/"
 cp "${DIR}/lms_grades.py" "${HERMES_DIR}/scripts/"
 chmod +x "${HERMES_DIR}/scripts/"*.py
@@ -77,10 +78,43 @@ cp "${DIR}/skill/SKILL.md" "${HERMES_DIR}/skills/university-portal/"
 
 echo "-> Installed scripts and university-portal skill."
 
-# 4. Schedule cron job
+# 4. Optional EduGate Academic Portal configuration
+CURRENT_EDUGATE_USER=$(grep -E "^EDUGATE_USER_ID=" "${ENV_FILE}" 2>/dev/null | cut -d= -f2- | tr -d '"' | tr -d "'" || true)
+if [ -z "${CURRENT_EDUGATE_USER}" ]; then
+    echo ""
+    read -p "Configure EduGate portal (timetable, final exams, final grades, add/drop)? [y/N]: " CONFIGURE_EDUGATE
+    if [[ "${CONFIGURE_EDUGATE}" =~ ^[Yy]$ ]]; then
+        read -p "EduGate Base URL (e.g. https://myut.ut.edu.sa): " INPUT_EG_URL
+        INPUT_EG_URL="${INPUT_EG_URL%/}"
+        if [ -n "${INPUT_EG_URL}" ]; then
+            read -p "EduGate Username / Student ID: " INPUT_EG_USER
+            read -s -p "EduGate Password: " INPUT_EG_PASS
+            echo ""
+            read -p "Preferred EduGate Language (en/ar) [default: en]: " INPUT_EG_LANG
+            INPUT_EG_LANG=${INPUT_EG_LANG:-en}
+            echo "" >> "${ENV_FILE}"
+            echo "# EduGate Academic Portal Credentials" >> "${ENV_FILE}"
+            echo "EDUGATE_URL=\"${INPUT_EG_URL}\"" >> "${ENV_FILE}"
+            echo "EDUGATE_USER_ID=\"${INPUT_EG_USER}\"" >> "${ENV_FILE}"
+            echo "EDUGATE_PASSWORD=\"${INPUT_EG_PASS}\"" >> "${ENV_FILE}"
+            echo "EDUGATE_LANG=\"${INPUT_EG_LANG}\"" >> "${ENV_FILE}"
+            echo "EDUGATE_CHECK_INTERVAL_MINUTES=\"240\"" >> "${ENV_FILE}"
+            CURRENT_EDUGATE_USER="${INPUT_EG_USER}"
+            echo "-> Saved EduGate credentials to ~/.hermes/.env"
+        fi
+    fi
+else
+    echo "-> Found existing EduGate credentials for ${CURRENT_EDUGATE_USER} in ~/.hermes/.env"
+fi
+
+# 5. Schedule cron jobs
 if command -v hermes &> /dev/null; then
-    echo "-> Registering lms-sentinel watchdog in Hermes cron..."
+    echo "-> Registering lms-sentinel watchdog in Hermes cron (every 60m)..."
     hermes cron create "60m" --name "lms-sentinel" --script "check_lms.py" --no-agent --deliver origin || true
+    if [ -n "${CURRENT_EDUGATE_USER}" ]; then
+        echo "-> Registering edugate-sentinel watchdog in Hermes cron (every 240m / 4h)..."
+        hermes cron create "240m" --name "edugate-sentinel" --script "check_edugate.py" --no-agent --deliver origin || true
+    fi
 fi
 
 echo ""

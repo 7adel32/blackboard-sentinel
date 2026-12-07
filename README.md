@@ -191,24 +191,45 @@ chmod +x install.sh && ./install.sh
 ```
 
 The installer:
-1. Prompts for credentials (or reads existing `.env` from `~/.hermes/.env`).
-2. Copies sentinel scripts to `~/.hermes/scripts/`.
+1. Prompts for credentials (or reads existing `.env` from `~/.hermes/.env`), including optional **EduGate** portal credentials.
+2. Copies sentinel scripts (`check_lms.py`, `check_edugate.py`, `lms_deadlines.py`, `lms_grades.py`) to `~/.hermes/scripts/`.
 3. Installs the `university-portal` skill to `~/.hermes/skills/`.
-4. Automatically registers an hourly cron job (`lms-sentinel`) with `--deliver origin` delivery (defaulting to WhatsApp).
+4. Automatically registers an hourly Blackboard cron job (`lms-sentinel`) and, when EduGate is configured, a 4-hour EduGate cron job (`edugate-sentinel`, `240m`) with `--deliver origin` delivery (defaulting to WhatsApp).
+
+---
+
+## EduGate Academic Portal Support (CLI & Hermes)
+
+`check_edugate.py` adds generic, portal-agnostic monitoring for **EduGate (JSF)** university portals (such as `https://myut.ut.edu.sa`) alongside Blackboard:
+- **Course Timetable** (`--timetable`): courses, sections, instructors, rooms, days, and normalized 24-hour times.
+- **Final Exam Schedule** (`--exams`): exam dates, days, times, sessions, and campuses.
+- **Final Grades & Transcript GPA** (`--grades`, `--transcript [--all-terms] [--term <id>]`): course results, multi-term history, and semester/cumulative GPA.
+- **Academic Calendar & Live Drop-Add Watcher** (`--add-drop`): machine-readable registration/add-drop calendar windows plus live change detection on the `Drop-Add Courses` portal page.
+- **Portal Announcements** (`--announcements`): notices, PDF links, and attached calendar images.
+- **4-Hour Polling & Resilience**: runs every 4 hours (`EDUGATE_CHECK_INTERVAL_MINUTES=240`), recovers automatically from transient blank/white pages or session drops, and writes an atomic JSON snapshot (`edugate_state.json`) for external integrations.
+
+> **Note:** Desktop Tray App (`tray_app.py`) and Setup GUI (`config_gui.py` / `config_gui_mac.py`) support for EduGate is **not yet implemented** (CLI and Hermes Agent only for now).
 
 ---
 
 ## Command-Line Runner (for scripts and agents)
 
-`BlackboardSentinelCLI.exe` is a console build with plain subcommands, so scripts and automated agents never need to drive the tray app or its windows. It is installed next to the tray app by the setup installer.
+`BlackboardSentinelCLI.exe` (and `python3 cli.py`) is a console runner with plain subcommands, so scripts and automated agents never need to drive the tray app or its windows.
 
 | Command | What it does |
 | :--- | :--- |
-| `BlackboardSentinelCLI status [--json]` | Show configuration state and cached deadline count (no network) |
-| `BlackboardSentinelCLI check` | Run a full sync now |
-| `BlackboardSentinelCLI deadlines [--json] [--notify]` | Upcoming deadlines with `SUBMITTED` / `NOT SUBMITTED` status |
-| `BlackboardSentinelCLI grades [--json] [--notify]` | Current grades and feedback |
-| `BlackboardSentinelCLI courses [--json]` | Monitored courses |
+| `BlackboardSentinelCLI status [--json]` | Show Blackboard & EduGate configuration state and cached counts (no network) |
+| `BlackboardSentinelCLI check` | Run a full Blackboard sync now |
+| `BlackboardSentinelCLI deadlines [--json] [--notify]` | Upcoming Blackboard deadlines with `SUBMITTED` / `NOT SUBMITTED` status |
+| `BlackboardSentinelCLI grades [--json] [--notify]` | Current Blackboard grades and feedback |
+| `BlackboardSentinelCLI courses [--json]` | Monitored Blackboard courses |
+| `BlackboardSentinelCLI edugate-check [--manual] [--json]` | Run a full EduGate sync and diff check |
+| `BlackboardSentinelCLI timetable [--json] [--notify] [--cached]` | Current EduGate course timetable |
+| `BlackboardSentinelCLI exams [--json] [--notify] [--cached]` | EduGate final exam schedule |
+| `BlackboardSentinelCLI final-grades [--json] [--notify] [--all-terms] [--term T] [--cached]` | EduGate final grades and GPA |
+| `BlackboardSentinelCLI transcript [--json] [--notify] [--all-terms] [--term T] [--cached]` | EduGate academic transcript and GPA history |
+| `BlackboardSentinelCLI calendar [--json] [--notify] [--add-drop] [--cached]` | EduGate academic calendar & live Drop-Add page status |
+| `BlackboardSentinelCLI edugate-announcements [--json] [--notify] [--cached]` | EduGate portal announcements and attachment URLs |
 
 Exit code is `0` on success and `1` on error, with a single `ERROR: ...` line on stderr.
 
@@ -226,6 +247,12 @@ Exit code is `0` on success and `1` on error, with a single `ERROR: ...` line on
 | `LMS_EXPAND_ZIPS` | Smartly decompress newly imported `.zip` files into `<name>_zip` (or directly for descriptive single documents), collapsing redundant wrapper folders and keeping empty/encrypted archives zipped (compute intensive — not suitable for low-power machines) | `false` |
 | `LMS_DELETE_ORIGINAL_ZIP` | Delete the original `.zip` archive after decompression (when `LMS_EXPAND_ZIPS` is enabled) | `false` |
 | `HERMES_CHAT_PLATFORM` | Messaging platform for notifications via Hermes (`whatsapp`, `telegram`) | `whatsapp` |
+| `EDUGATE_URL` | Base URL of your EduGate academic portal (e.g. `https://myut.ut.edu.sa`) | *Optional* |
+| `EDUGATE_USER_ID` | EduGate student login ID | *Optional* |
+| `EDUGATE_PASSWORD` | EduGate student login password | *Optional* |
+| `EDUGATE_LANG` | EduGate portal language (`en` or `ar`) | `en` |
+| `EDUGATE_CHECK_INTERVAL_MINUTES` | EduGate polling interval in minutes (4 hours = `240`) | `240` |
+| `EDUGATE_DEGREE` | Optional degree filter for EduGate Academic Calendar (auto-inferred if omitted) | Auto-inferred |
 
 ---
 
